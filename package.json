@@ -1,0 +1,13 @@
+{
+  "name": "school-equipment-reservations",
+  "version": "1.0.0",
+  "description": "Rezervační systém pro školní VR brýle Meta Quest 3, Google tablety a notebooky",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test tests/api.test.js"
+  },
+  "dependencies": {
+    "express": "^4.21.0"
+  }
+}

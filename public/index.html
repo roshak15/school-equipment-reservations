@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Rezervace školní techniky</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <header class="app-header">
+        <div>
+            <h1>Rezervace školní techniky</h1>
+            <p class="subtitle">VR Meta Quest 3 (10 ks) • Google Tablety (10 ks) • Notebooky (15 ks)</p>
+        </div>
+        <div id="summary-badges" class="summary-badges"></div>
+    </header>
+
+    <main class="layout">
+        <section class="card">
+            <h2>Nová rezervace</h2>
+            <form id="reservation-form">
+                <div class="form-group">
+                    <label for="teacher-name">Jméno učitele *</label>
+                    <input type="text" id="teacher-name" placeholder="Mgr. Jana Nováková" required>
+                </div>
+
+                <div class="form-row">
+                    <div class="form-group">
+                        <label for="teacher-email">E-mail učitele</label>
+                        <input type="email" id="teacher-email" placeholder="jana.novakova@skola.cz">
+                    </div>
+                    <div class="form-group">
+                        <label for="purpose">Účel / Třída</label>
+                        <input type="text" id="purpose" placeholder="Např. Fyzika 8.B – VR">
+                    </div>
+                </div>
+
+                <div class="form-row">
+                    <div class="form-group">
+                        <label for="borrowed-at">Půjčeno od *</label>
+                        <input type="datetime-local" id="borrowed-at" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="return-at">Vrátí do *</label>
+                        <input type="datetime-local" id="return-at" required>
+                    </div>
+                </div>
+
+                <div class="picker-header">
+                    <span>Výběr kusů pro zvolený termín</span>
+                    <span id="selected-count" class="selected-pill">0 vybráno</span>
+                </div>
+                <div id="equipment-picker"></div>
+
+                <button type="submit" class="btn-primary btn-block">Vytvořit rezervaci</button>
+                <div id="form-message" class="form-message" aria-live="polite"></div>
+            </form>
+        </section>
+
+        <section class="card">
+            <div class="section-header">
+                <h2>Přehled rezervací</h2>
+                <div class="filters">
+                    <select id="status-filter" aria-label="Filtr stavu">
+                        <option value="all">Všechny stavy</option>
+                        <option value="active" selected>Aktivní</option>
+                        <option value="returned">Vrácené</option>
+                        <option value="cancelled">Zrušené</option>
+                    </select>
+                    <input type="text" id="search-input" placeholder="Hledat učitele, účel nebo kód...">
+                </div>
+            </div>
+            <div id="reservations-list" class="reservations-list"></div>
+        </section>
+    </main>
+
+    <section id="inventory-section" class="card inventory-section">
+        <h2>Správa techniky</h2>
+        <form id="add-equipment-form" class="add-equipment-form">
+            <select id="category" aria-label="Kategorie">
+                <option value="vr">VR Meta Quest 3</option>
+                <option value="tablet" selected>Google Tablet</option>
+                <option value="laptop">Notebook</option>
+            </select>
+            <input type="text" id="code" placeholder="Kód (např. TAB-11)" required>
+            <input type="text" id="name" placeholder="Název (např. Google Tablet #11)" required>
+            <button type="submit" class="btn-secondary">Přidat zařízení</button>
+        </form>
+        <div id="inventory-list" class="inventory-list"></div>
+    </section>
+
+    <script src="app.js" defer></script>
+</body>
+</html>
