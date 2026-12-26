@@ -57,6 +57,28 @@ body {
   font-size: 0.85rem;
 }
 
+.header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.btn-print-link {
+  display: inline-block;
+  background: #ffffff;
+  color: #1e3a8a;
+  text-decoration: none;
+  padding: 0.4rem 0.85rem;
+  border-radius: 0.45rem;
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.btn-print-link:hover {
+  background: #eff6ff;
+}
+
 .layout {
   max-width: 1360px;
   margin: 1.5rem auto;
