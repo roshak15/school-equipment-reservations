@@ -18,9 +18,214 @@ document.addEventListener('DOMContentLoaded', () => {
     laptop: 'Notebooky'
   };
   const CATEGORIES = ['vr', 'tablet', 'laptop'];
+  const STORAGE_KEY = 'school_equipment_reservations_v1';
 
+  let useLocalFallback = false;
   let currentEquipment = [];
   const selectedEquipment = new Set();
+
+  function createInitialLocalState() {
+    const pad = (n) => String(n).padStart(2, '0');
+    let id = 1;
+    const equipment = [
+      ...Array.from({ length: 10 }, (_, i) => ({
+        id: id++,
+        category: 'vr',
+        code: `VR-${pad(i + 1)}`,
+        name: `Meta Quest 3 #${pad(i + 1)}`,
+        status: 'active'
+      })),
+      ...Array.from({ length: 10 }, (_, i) => ({
+        id: id++,
+        category: 'tablet',
+        code: `TAB-${pad(i + 1)}`,
+        name: `Google Tablet #${pad(i + 1)}`,
+        status: 'active'
+      })),
+      ...Array.from({ length: 15 }, (_, i) => ({
+        id: id++,
+        category: 'laptop',
+        code: `NB-${pad(i + 1)}`,
+        name: `Notebook #${pad(i + 1)}`,
+        status: 'active'
+      }))
+    ];
+    return { nextEqId: id, nextResId: 1, equipment, reservations: [] };
+  }
+
+  function loadLocalState() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) return JSON.parse(raw);
+    } catch (_) {}
+    const initial = createInitialLocalState();
+    saveLocalState(initial);
+    return initial;
+  }
+
+  function saveLocalState(state) {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  }
+
+  async function apiRequest(path, options = {}) {
+    if (!useLocalFallback) {
+      try {
+        const res = await fetch(path, options);
+        const contentType = res.headers.get('content-type') || '';
+        if (contentType.includes('application/json')) {
+          const data = await res.json();
+          return { ok: res.ok, status: res.status, data };
+        }
+        useLocalFallback = true;
+      } catch (_) {
+        useLocalFallback = true;
+      }
+    }
+    return handleLocalApi(path, options);
+  }
+
+  function handleLocalApi(path, options = {}) {
+    const method = (options.method || 'GET').toUpperCase();
+    const body = options.body ? JSON.parse(options.body) : {};
+    const url = new URL(path, window.location.origin);
+    const state = loadLocalState();
+
+    if (url.pathname === '/api/equipment' && method === 'GET') {
+      const borrowedAt = url.searchParams.get('borrowed_at');
+      const returnAt = url.searchParams.get('return_at');
+      const now = new Date().toISOString();
+      const checkStart = borrowedAt || now;
+      const checkEnd = returnAt || now;
+
+      const order = { vr: 1, tablet: 2, laptop: 3 };
+      const sorted = [...state.equipment].sort((a, b) =>
+        (order[a.category] - order[b.category]) || a.code.localeCompare(b.code)
+      );
+
+      const equipment = sorted.map((item) => {
+        const conflict = state.reservations.find((r) =>
+          r.status === 'active' &&
+          r.equipment_ids.includes(item.id) &&
+          (borrowedAt && returnAt
+            ? r.borrowed_at < checkEnd && r.return_at > checkStart
+            : r.borrowed_at <= now && r.return_at > now)
+        );
+        return {
+          ...item,
+          is_available: item.status === 'active' && !conflict,
+          current_reservation: conflict
+            ? { id: conflict.id, teacher_name: conflict.teacher_name, borrowed_at: conflict.borrowed_at, return_at: conflict.return_at }
+            : null
+        };
+      });
+      return { ok: true, status: 200, data: { equipment } };
+    }
+
+    if (url.pathname === '/api/equipment' && method === 'POST') {
+      const { category, code, name } = body;
+      if (!['vr', 'tablet', 'laptop'].includes(category) || !code?.trim() || !name?.trim()) {
+        return { ok: false, status: 400, data: { error: 'Neplatný vstup: zadejte kategorii, kód a název.' } };
+      }
+      if (state.equipment.some((e) => e.code === code.trim())) {
+        return { ok: false, status: 409, data: { error: 'Zařízení s tímto kódem již existuje.' } };
+      }
+      const item = { id: state.nextEqId++, category, code: code.trim(), name: name.trim(), status: 'active' };
+      state.equipment.push(item);
+      saveLocalState(state);
+      return { ok: true, status: 201, data: { item } };
+    }
+
+    const patchMatch = url.pathname.match(/^\/api\/equipment\/(\d+)$/);
+    if (patchMatch && method === 'PATCH') {
+      const id = Number(patchMatch[1]);
+      const item = state.equipment.find((e) => e.id === id);
+      if (!item) return { ok: false, status: 404, data: { error: 'Zařízení nenalezeno.' } };
+      if (body.status) item.status = body.status;
+      if (body.name) item.name = body.name.trim();
+      saveLocalState(state);
+      return { ok: true, status: 200, data: { item } };
+    }
+
+    if (url.pathname === '/api/reservations' && method === 'GET') {
+      const status = url.searchParams.get('status') || 'all';
+      const filtered = state.reservations
+        .filter((r) => status === 'all' || r.status === status)
+        .sort((a, b) => b.borrowed_at.localeCompare(a.borrowed_at) || b.id - a.id)
+        .map((r) => ({
+          ...r,
+          items: r.equipment_ids
+            .map((id) => state.equipment.find((e) => e.id === id))
+            .filter(Boolean)
+            .map(({ id, code, name, category }) => ({ id, code, name, category }))
+        }));
+      return { ok: true, status: 200, data: { reservations: filtered } };
+    }
+
+    if (url.pathname === '/api/reservations' && method === 'POST') {
+      const { teacher_name, teacher_email = '', purpose = '', borrowed_at, return_at, equipment_ids } = body;
+      if (!teacher_name?.trim() || !Array.isArray(equipment_ids) || equipment_ids.length === 0) {
+        return { ok: false, status: 400, data: { error: 'Vyplňte jméno učitele a vyberte alespoň jeden kus techniky.' } };
+      }
+      const start = new Date(borrowed_at);
+      const end = new Date(return_at);
+      if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || start >= end) {
+        return { ok: false, status: 400, data: { error: 'Neplatný časový rozsah.' } };
+      }
+      const startIso = start.toISOString();
+      const endIso = end.toISOString();
+      const conflictingIds = [];
+      for (const id of equipment_ids) {
+        const eq = state.equipment.find((e) => e.id === id);
+        if (!eq || eq.status !== 'active') conflictingIds.push(id);
+        const overlap = state.reservations.some((r) =>
+          r.status === 'active' && r.equipment_ids.includes(id) && r.borrowed_at < endIso && r.return_at > startIso
+        );
+        if (overlap) conflictingIds.push(id);
+      }
+      if (conflictingIds.length > 0) {
+        return {
+          ok: false,
+          status: 409,
+          data: { error: 'Některá vybraná zařízení jsou v tomto termínu již rezervovaná nebo v servisu.', conflicting_ids: [...new Set(conflictingIds)] }
+        };
+      }
+      const reservation = {
+        id: state.nextResId++,
+        teacher_name: teacher_name.trim(),
+        teacher_email: String(teacher_email || '').trim(),
+        purpose: String(purpose || '').trim(),
+        borrowed_at: startIso,
+        return_at: endIso,
+        returned_at: null,
+        status: 'active',
+        created_at: new Date().toISOString(),
+        equipment_ids: [...new Set(equipment_ids)]
+      };
+      state.reservations.push(reservation);
+      saveLocalState(state);
+      return { ok: true, status: 201, data: { reservation } };
+    }
+
+    const actionMatch = url.pathname.match(/^\/api\/reservations\/(\d+)\/(return|cancel)$/);
+    if (actionMatch && method === 'POST') {
+      const id = Number(actionMatch[1]);
+      const action = actionMatch[2];
+      const resv = state.reservations.find((r) => r.id === id);
+      if (!resv || resv.status !== 'active') {
+        return { ok: false, status: 400, data: { error: 'Rezervace není aktivní.' } };
+      }
+      if (action === 'return') {
+        resv.status = 'returned';
+        resv.returned_at = new Date().toISOString();
+      } else {
+        resv.status = 'cancelled';
+      }
+      saveLocalState(state);
+      return { ok: true, status: 200, data: { reservation: resv } };
+    }
+
+    return { ok: false, status: 404, data: { error: 'Not found' } };
+  }
 
   function escapeHtml(str) {
     return String(str ?? '')
@@ -72,8 +277,7 @@ document.addEventListener('DOMContentLoaded', () => {
       url += `?borrowed_at=${encodeURIComponent(bIso)}&return_at=${encodeURIComponent(rIso)}`;
     }
 
-    const res = await fetch(url);
-    const data = await res.json();
+    const { data } = await apiRequest(url);
     currentEquipment = data.equipment || [];
 
     for (const id of [...selectedEquipment]) {
@@ -215,7 +419,7 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
 
-    const res = await fetch('/api/reservations', {
+    const { ok, data } = await apiRequest('/api/reservations', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -228,8 +432,7 @@ document.addEventListener('DOMContentLoaded', () => {
       })
     });
 
-    const data = await res.json();
-    if (!res.ok) {
+    if (!ok) {
       showMessage(data.error || 'Chyba při vytváření rezervace.', true);
       await fetchEquipment();
       return;
@@ -243,8 +446,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   async function fetchReservations() {
     const status = statusFilter.value;
-    const res = await fetch(`/api/reservations?status=${encodeURIComponent(status)}`);
-    const data = await res.json();
+    const { data } = await apiRequest(`/api/reservations?status=${encodeURIComponent(status)}`);
     renderReservationsList(data.reservations || []);
   }
 
@@ -309,8 +511,8 @@ document.addEventListener('DOMContentLoaded', () => {
         returnBtn.className = 'btn-sm btn-success';
         returnBtn.textContent = 'Vrátit';
         returnBtn.addEventListener('click', async () => {
-          const res = await fetch(`/api/reservations/${r.id}/return`, { method: 'POST' });
-          if (res.ok) {
+          const { ok } = await apiRequest(`/api/reservations/${r.id}/return`, { method: 'POST' });
+          if (ok) {
             await Promise.all([fetchEquipment(), fetchReservations()]);
           }
         });
@@ -320,8 +522,8 @@ document.addEventListener('DOMContentLoaded', () => {
         cancelBtn.className = 'btn-sm btn-danger';
         cancelBtn.textContent = 'Zrušit';
         cancelBtn.addEventListener('click', async () => {
-          const res = await fetch(`/api/reservations/${r.id}/cancel`, { method: 'POST' });
-          if (res.ok) {
+          const { ok } = await apiRequest(`/api/reservations/${r.id}/cancel`, { method: 'POST' });
+          if (ok) {
             await Promise.all([fetchEquipment(), fetchReservations()]);
           }
         });
@@ -350,12 +552,12 @@ document.addEventListener('DOMContentLoaded', () => {
       btn.textContent = item.status === 'active' ? 'Aktivní' : 'V servisu';
       btn.addEventListener('click', async () => {
         const nextStatus = item.status === 'active' ? 'maintenance' : 'active';
-        const res = await fetch(`/api/equipment/${item.id}`, {
+        const { ok } = await apiRequest(`/api/equipment/${item.id}`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ status: nextStatus })
         });
-        if (res.ok) {
+        if (ok) {
           await fetchEquipment();
         }
       });
@@ -370,13 +572,12 @@ document.addEventListener('DOMContentLoaded', () => {
     const code = document.getElementById('code').value.trim();
     const name = document.getElementById('name').value.trim();
 
-    const res = await fetch('/api/equipment', {
+    const { ok, data } = await apiRequest('/api/equipment', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ category, code, name })
     });
-    const data = await res.json();
-    if (!res.ok) {
+    if (!ok) {
       alert(data.error || 'Chyba při přidávání zařízení.');
       return;
     }
