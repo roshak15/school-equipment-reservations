@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>QR kód – Rezervace školní techniky</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            margin: 0;
+            background-color: #f0f0f0;
+        }
+        .card {
+            background-color: #fff;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
+            text-align: center;
+        }
+        .no-print {
+            position: fixed;
+            top: 10px;
+            left: 10px;
+            right: 10px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .no-print a {
+            text-decoration: none;
+            color: #007BFF;
+        }
+        .no-print input {
+            padding: 5px;
+            margin-right: 10px;
+        }
+        .no-print button {
+            padding: 5px 10px;
+            margin-right: 10px;
+            cursor: pointer;
+        }
+        @media print {
+            .no-print {
+                display: none;
+            }
+            body {
+                background: #fff;
+            }
+            .card {
+                box-shadow: none;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="no-print">
+        <a href="index.html">← Zpět na rezervace</a>
+        <input type="text" id="qr-url" value="https://roshak15.github.io/school-equipment-reservations/">
+        <button onclick="updateQR()">Aktualizovat QR</button>
+        <button onclick="window.print()">Tisknout / Uložit jako PDF</button>
+        <button onclick="downloadQR()">Stáhnout PNG</button>
+    </div>
+    <div class="card">
+        <h1>Rezervace školní techniky</h1>
+        <h2>VR Meta Quest 3 • Google Tablety • Notebooky</h2>
+        <div id="qrcode"></div>
+        <p id="qr-url-label">https://roshak15.github.io/school-equipment-reservations/</p>
+        <p>Naskenujte QR kód telefonem pro otevření rezervačního systému.</p>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <script>
+        function updateQR() {
+            const url = document.getElementById('qr-url').value.trim();
+            const container = document.getElementById('qrcode');
+            container.innerHTML = '';
+            document.getElementById('qr-url-label').textContent = url;
+            new QRCode(container, {
+                text: url,
+                width: 260,
+                height: 260,
+                correctLevel: QRCode.CorrectLevel.M
+            });
+        }
+
+        function downloadQR() {
+            const canvas = document.querySelector('#qrcode canvas');
+            const dataURL = canvas.toDataURL('image/png');
+            const link = document.createElement('a');
+            link.href = dataURL;
+            link.download = 'qr-rezervace.png';
+            link.click();
+        }
+
+        // Initialize QR code with default URL
+        updateQR();
+    </script>
+</body>
+</html>
